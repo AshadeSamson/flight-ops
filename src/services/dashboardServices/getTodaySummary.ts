@@ -1,6 +1,10 @@
+
 import { prisma } from "../../config/prisma";
 import buildOperationsMetrics from "../../lib/buildOperationsMetrics";
 import { getLagosDateRange } from "../../utils/lagosDate";
+
+const DOMESTIC_TYPE = "D";
+const REGIONAL_TYPE = "I";
 
 export default async function getTodaySummary() {
   const { startOfDay, endOfDay } = getLagosDateRange();
@@ -15,13 +19,11 @@ export default async function getTodaySummary() {
   // -----------------------------------
 
   const schedules =
-    await prisma.dailyFlightSchedule.findMany(
-      {
-        where: {
-          date: whereDate,
-        },
-      }
-    );
+    await prisma.dailyFlightSchedule.findMany({
+      where: {
+        date: whereDate,
+      },
+    });
 
   const operations =
     await prisma.flightOperation.findMany({
@@ -84,9 +86,7 @@ export default async function getTodaySummary() {
 
       const airline =
         flight.airlineCode
-          ? airlineMap.get(
-              flight.airlineCode
-            )
+          ? airlineMap.get(flight.airlineCode)
           : null;
 
       return {
@@ -95,6 +95,9 @@ export default async function getTodaySummary() {
 
         movementType:
           flight.movementType,
+
+        type:
+          flight.type ?? operation?.type ?? null,
 
         airportName:
           flight.airportName,
@@ -167,9 +170,7 @@ export default async function getTodaySummary() {
     archivedOperations.map((row) => {
       const airline =
         row.airlineCode
-          ? archiveAirlineMap.get(
-              row.airlineCode
-            )
+          ? archiveAirlineMap.get(row.airlineCode)
           : null;
 
       return {
@@ -181,22 +182,66 @@ export default async function getTodaySummary() {
     });
 
   // -----------------------------------
+  // SEPARATE DOMESTIC & REGIONAL
+  // -----------------------------------
+
+  const domesticCurrentRows =
+    currentRows.filter(
+      (row) => row.type === DOMESTIC_TYPE
+    );
+
+  const regionalCurrentRows =
+    currentRows.filter(
+      (row) => row.type === REGIONAL_TYPE
+    );
+
+  const domesticArchiveRows =
+    archiveRows.filter(
+      (row) => row.type === DOMESTIC_TYPE
+    );
+
+  const regionalArchiveRows =
+    archiveRows.filter(
+      (row) => row.type === REGIONAL_TYPE
+    );
+
+  // -----------------------------------
   // BUILD METRICS
   // -----------------------------------
 
-  const currentDay =
+  const domesticCurrentDay =
     buildOperationsMetrics(
-      currentRows
+      domesticCurrentRows
     );
 
-  const archiveDay =
+  const domesticArchiveDay =
     buildOperationsMetrics(
-      archiveRows
+      domesticArchiveRows
     );
+
+  const regionalCurrentDay =
+    buildOperationsMetrics(
+      regionalCurrentRows
+    );
+
+  const regionalArchiveDay =
+    buildOperationsMetrics(
+      regionalArchiveRows
+    );
+
+  // -----------------------------------
+  // RESPONSE
+  // -----------------------------------
 
   return {
-    currentDay,
+    domestic: {
+      currentDay: domesticCurrentDay,
+      archiveDay: domesticArchiveDay,
+    },
 
-    archiveDay,
+    regional: {
+      currentDay: regionalCurrentDay,
+      archiveDay: regionalArchiveDay,
+    },
   };
 }
